@@ -11,28 +11,37 @@ uniform float tone = 0.0;         // 0 a black mirror, 1 it takes all the light 
 uniform float hush = 0.55;        // how much less it mirrors close to you
 uniform vec4 rings[12];           // x, z, born, strength
 uniform sampler2D ripples : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
-varying vec3 w;
-
-void vertex() { w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 
 vec2 bump(vec2 uv) { return texture(ripples, uv).xy - 0.5; }
 
 void fragment() {
-	vec3 to = w - CAMERA_POSITION_WORLD;
-	float dist = length(to);
-	vec3 view = to / dist;
+	// the point of the water under this pixel, from the pixel's own ray: on the last row the interpolated one lies past the
+	// horizon, behind the eye, and the line flashes
+	vec4 ray = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, 1.0, 1.0);
+	vec3 view = normalize((INV_VIEW_MATRIX * vec4(ray.xyz / ray.w, 0.0)).xyz);
+	view = normalize(vec3(view.x, min(view.y, -0.00006), view.z));
+	float high = max(CAMERA_POSITION_WORLD.y, 0.1);
+	float dist = high / -view.y;
+	vec3 w = CAMERA_POSITION_WORLD + view * dist;
+	float px = 2.0 / (PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y);
+	px = abs(px);
+	vec2 along = normalize(view.xz);
+	float deep = dist * dist * px / high;      // how much water one pixel covers, away from the eye
 	float near = exp(-dist / 26.0);
 
-	// long to short waves in every direction; each fades out where it is finer than the picture (an 8-bit normal map
-	// left steps in the reflection)
+	// long to short waves in every direction; where a wave is finer than a pixel it is not drawn (it would
+	// flicker, a thin row at a time) but blurs what the water mirrors
 	vec2 slope = vec2(0.0);
-	float len = 71.0;
+	float len = 71.0, lost = 0.0;
 	for (int i = 0; i < 15; i++) {
 		float a = float(i) * 2.39996 + 0.4;
 		vec2 dir = vec2(cos(a), sin(a));
 		float k = 6.2831853 / len;
 		float ph = k * dot(dir, w.xz) + 1.7 * sin(k * 0.31 * dot(vec2(-dir.y, dir.x), w.xz) + float(i)) - sqrt(9.8 * k) * t * 0.55;
-		slope += dir * cos(ph) * 0.0135 * exp(-dist / (len * 34.0));
+		float step_ = k * (abs(dot(dir, along)) * deep + dist * px);
+		float seen = exp(-0.35 * step_ * step_);
+		slope += dir * cos(ph) * 0.0135 * seen;
+		lost += 0.5 * 0.0135 * 0.0135 * (1.0 - seen * seen);
 		len *= 0.72;
 	}
 	slope += bump(w.zx * 0.43 + vec2(0.020, -0.027) * t) * 0.016 * near;
@@ -48,7 +57,8 @@ void fragment() {
 	}
 	vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
 	vec3 r = reflect(view, n);
-	r.y = abs(r.y) + 0.0008;
+	r.y = sqrt(r.y * r.y + 4.0 * lost * rough * rough) + 0.0008;
+	r.y = mix(0.0008, r.y, smoothstep(0.0, 0.065, -view.y));      // the last of the water goes into the same murk as the sky: no line between them
 	r = normalize(r);
 	float c = clamp(dot(-view, n), 0.0, 1.0);
 	float mirror = 0.035 + 0.965 * pow(1.0 - c, 5.0);
