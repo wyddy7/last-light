@@ -55,6 +55,8 @@ LIGO-Virgo-KAGRA collaboration. The recording is
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The files in `sound/` are changed from it: slowed down,
 layered, filtered and looped.
 
-`addons/pane` is MIT, see the licence there.
-
 The ending was inspired by Outer Wilds.
+
+## License
+
+The code is MIT. The sound files in `sound/` come from the LIGO recording and stay under CC BY 4.0, see above.
